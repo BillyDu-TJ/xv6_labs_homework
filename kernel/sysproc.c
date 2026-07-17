@@ -6,6 +6,7 @@
 #include "memlayout.h"
 #include "spinlock.h"
 #include "proc.h"
+#include "sysinfo.h"
 
 uint64
 sys_exit(void)
@@ -107,4 +108,29 @@ sys_trace(void)
     return -1;
   myproc()->trace_mask = trace_mask;
   return 0;
+}
+
+// Return information about the system
+uint64
+sys_sysinfo(void) 
+{
+  struct sysinfo info;
+  uint64 user_addr;
+  struct proc *p = myproc();
+
+  // put sysinfo pointer to a0
+  if (argaddr(0, &user_addr) < 0)
+    return -1;
+
+  // get process count
+  info.nproc = get_proc_count();
+  
+  // get free memory
+  info.freemem = get_free_mem();
+
+  // put sysinfo to user address
+  if (copyout(p->pagetable, user_addr, (char *)&info, sizeof(info)) < 0)
+    return -1;
+  
+  return 0;    
 }
