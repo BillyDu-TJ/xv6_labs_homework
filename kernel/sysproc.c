@@ -95,3 +95,16 @@ sys_uptime(void)
   release(&tickslock);
   return xticks;
 }
+
+// return 0 if success
+// record the syscall mask that the user process want to trace
+// into p->trace_mask
+uint64
+sys_trace(void) 
+{
+  int trace_mask;
+  if (argint(0, &trace_mask) < 0)
+    return -1;
+  myproc()->trace_mask = trace_mask;
+  return 0;
+}

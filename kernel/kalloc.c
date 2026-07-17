@@ -80,3 +80,22 @@ kalloc(void)
     memset((char*)r, 5, PGSIZE); // fill with junk
   return (void*)r;
 }
+
+// Get free bytes of physical memory
+uint64 
+get_free_mem(void) 
+{
+  struct run *r;
+  uint64 free_bytes = 0;
+
+  // Iterate over all free pages and count them
+  acquire(&kmem.lock);
+  r = kmem.freelist;
+  while(r) {
+    free_bytes += PGSIZE;
+    r = r->next;
+  }
+  release(&kmem.lock);
+
+  return free_bytes;
+}
