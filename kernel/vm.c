@@ -5,6 +5,9 @@
 #include "riscv.h"
 #include "defs.h"
 #include "fs.h"
+#include "spinlock.h"
+#include "proc.h"
+
 
 /*
  * the kernel's page table.
@@ -461,3 +464,40 @@ void vmprint(pagetable_t pagetable)
     _vmprint(pagetable, 0);
  }
 
+pagetable_t
+proc_kpagetable(struct proc *p)
+{
+  pagetable_t kpt = (pagetable_t) kalloc();
+  if(kpt == 0) return 0;
+  memset(kpt, 0, PGSIZE);
+
+  kvmmap(kpt, UART0, UART0, PGSIZE, PTE_R | PTE_W);
+  kvmmap(kpt, VIRTIO0, VIRTIO0, PGSIZE, PTE_R | PTE_W);
+  kvmmap(kpt, CLINT, CLINT, 0x10000, PTE_R | PTE_W);
+  kvmmap(kpt, PLIC, PLIC, 0x400000, PTE_R | PTE_W);
+  kvmmap(kpt, KERNBASE, KERNBASE, (uint64)etext-KERNBASE, PTE_R | PTE_X);
+  kvmmap(kpt, (uint64)etext, (uint64)etext, PHYSTOP-(uint64)etext, PTE_R | PTE_W);
+  kvmmap(kpt, TRAMPOLINE, (uint64)trampoline, PGSIZE, PTE_R | PTE_X);
+
+  pte_t *pte = walk(kernel_pagetable, p->kstack, 0);
+  if(pte == 0) panic("proc_kpagetable: kstack");
+  uint64 pa = PTE2PA(*pte);
+  kvmmap(kpt, p->kstack, pa, PGSIZE, PTE_R | PTE_W);
+
+  return kpt;
+}
+
+void
+proc_freekpagetable(pagetable_t kpt)
+{
+  for(int i = 0; i < 512; i++){
+    pte_t pte = kpt[i];
+    if(pte & PTE_V){
+      if((pte & (PTE_R|PTE_W|PTE_X)) == 0){
+        proc_freekpagetable((pagetable_t)PTE2PA(pte));
+      }
+      kpt[i] = 0;
+    }
+  }
+  kfree((void*)kpt);
+}
