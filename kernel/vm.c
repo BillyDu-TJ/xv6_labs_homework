@@ -374,23 +374,7 @@ copyout(pagetable_t pagetable, uint64 dstva, char *src, uint64 len)
 int
 copyin(pagetable_t pagetable, char *dst, uint64 srcva, uint64 len)
 {
-  uint64 n, va0, pa0;
-
-  while(len > 0){
-    va0 = PGROUNDDOWN(srcva);
-    pa0 = walkaddr(pagetable, va0);
-    if(pa0 == 0)
-      return -1;
-    n = PGSIZE - (srcva - va0);
-    if(n > len)
-      n = len;
-    memmove(dst, (void *)(pa0 + (srcva - va0)), n);
-
-    len -= n;
-    dst += n;
-    srcva = va0 + PGSIZE;
-  }
-  return 0;
+  return copyin_new(pagetable, dst, srcva, len);
 }
 
 // Copy a null-terminated string from user to kernel.
@@ -400,40 +384,7 @@ copyin(pagetable_t pagetable, char *dst, uint64 srcva, uint64 len)
 int
 copyinstr(pagetable_t pagetable, char *dst, uint64 srcva, uint64 max)
 {
-  uint64 n, va0, pa0;
-  int got_null = 0;
-
-  while(got_null == 0 && max > 0){
-    va0 = PGROUNDDOWN(srcva);
-    pa0 = walkaddr(pagetable, va0);
-    if(pa0 == 0)
-      return -1;
-    n = PGSIZE - (srcva - va0);
-    if(n > max)
-      n = max;
-
-    char *p = (char *) (pa0 + (srcva - va0));
-    while(n > 0){
-      if(*p == '\0'){
-        *dst = '\0';
-        got_null = 1;
-        break;
-      } else {
-        *dst = *p;
-      }
-      --n;
-      --max;
-      p++;
-      dst++;
-    }
-
-    srcva = va0 + PGSIZE;
-  }
-  if(got_null){
-    return 0;
-  } else {
-    return -1;
-  }
+  return copyinstr_new(pagetable, dst, srcva, max);
 }
 
 void
@@ -500,4 +451,61 @@ proc_freekpagetable(pagetable_t kpt)
     }
   }
   kfree((void*)kpt);
+}
+
+// copy user page table into (per proc) kernal page table
+void
+u2kvm_copy(pagetable_t pagetable, pagetable_t kpagetable, uint64 oldsz, uint64 newsz) 
+{
+  pte_t *pte;
+  uint64 pa, i;
+  uint flags;
+
+  if (newsz >= PLIC) {
+    panic("u2kvm_copy: newsz >= PLIC");
+  }
+
+  oldsz = PGROUNDUP(oldsz);
+  for (i = oldsz; i < newsz; i += PGSIZE) {
+    if ((pte = walk(pagetable, i, 0)) == 0)
+      panic("u2kvm_copy: pte should exist");
+    if ((*pte & PTE_V) == 0)
+      panic("u2kvm_copy: page not present");
+
+    pa = PTE2PA(*pte);
+    flags = PTE_FLAGS(*pte) & (~PTE_U);
+
+    if (mappages(kpagetable, i, PGSIZE, pa, flags) != 0)
+      panic("u2kvm_copy: mappages failed");
+  }
+}
+
+// 硬件加速版的 copyin
+int
+copyin_new(pagetable_t pagetable, char *dst, uint64 srcva, uint64 len)
+{
+  struct proc *p = myproc();
+  if (srcva >= p->sz || srcva + len > p->sz || srcva + len < srcva)
+    return -1;
+  memmove(dst, (void *)srcva, len);
+  return 0;
+}
+
+// 硬件加速版的 copyinstr
+int
+copyinstr_new(pagetable_t pagetable, char *dst, uint64 srcva, uint64 max)
+{
+  struct proc *p = myproc();
+  char *s = (char *)srcva;
+  if (srcva >= p->sz)
+    return -1;
+  int got_null = 0;
+  for(int i = 0; i < max && srcva + i < p->sz; i++){
+    dst[i] = s[i];
+    if(s[i] == '\0'){
+      got_null = 1;
+      break;
+    }
+  }
+  return got_null ? 0 : -1;
 }

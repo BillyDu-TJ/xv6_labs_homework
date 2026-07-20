@@ -116,6 +116,11 @@ exec(char *path, char **argv)
   p->trapframe->sp = sp; // initial stack pointer
   proc_freepagetable(oldpagetable, oldsz);
 
+  if (PGROUNDUP(oldsz) > 0) {
+    uvmunmap(p->kpagetable, 0, PGROUNDUP(oldsz)/PGSIZE, 0);
+  }
+  u2kvm_copy(p->pagetable, p->kpagetable, 0, p->sz);
+
   if (p->pid == 1)
     vmprint(p->pagetable);
 
