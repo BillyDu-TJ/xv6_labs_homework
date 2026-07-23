@@ -1,0 +1,12 @@
+#!/usr/bin/expect -f
+set timeout 10
+spawn make qemu
+expect "init: starting sh"
+send "sleep 1\r"
+expect "panic" {
+    puts "PANIC: $expect_out(buffer)"
+    exit 1
+} "zombie" {
+    puts "SUCCESS: $expect_out(buffer)"
+    exit 0
+}
