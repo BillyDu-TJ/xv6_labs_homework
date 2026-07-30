@@ -1,3 +1,5 @@
+#pragma GCC diagnostic ignored "-Wunused-but-set-variable"
+#pragma GCC diagnostic ignored "-Wincompatible-pointer-types"
 #include "kernel/param.h"
 #include "kernel/types.h"
 #include "kernel/stat.h"

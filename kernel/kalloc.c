@@ -23,10 +23,14 @@ struct {
   struct run *freelist;
 } kmem;
 
+int ref_count[PHYSTOP / PGSIZE];
+struct spinlock ref_lock;
+
 void
 kinit()
 {
   initlock(&kmem.lock, "kmem");
+  initlock(&ref_lock, "ref_lock");
   freerange(end, (void*)PHYSTOP);
 }
 
@@ -50,6 +54,12 @@ kfree(void *pa)
 
   if(((uint64)pa % PGSIZE) != 0 || (char*)pa < end || (uint64)pa >= PHYSTOP)
     panic("kfree");
+
+  acquire(&ref_lock);
+  int count = --ref_count[(uint64)pa / PGSIZE];
+  release(&ref_lock);
+
+  if (count > 0) return;
 
   // Fill with junk to catch dangling refs.
   memset(pa, 1, PGSIZE);
@@ -76,7 +86,20 @@ kalloc(void)
     kmem.freelist = r->next;
   release(&kmem.lock);
 
-  if(r)
+  if(r) {
     memset((char*)r, 5, PGSIZE); // fill with junk
+    ref_count[(uint64)r / PGSIZE] = 1;
+  }
   return (void*)r;
+}
+
+void
+kaddref(void *pa)
+{
+  if(((uint64)pa % PGSIZE) != 0 || (char*)pa < end || (uint64)pa >= PHYSTOP)
+    panic("kaddref");
+  
+  acquire(&ref_lock);
+  ref_count[(uint64)pa / PGSIZE]++;
+  release(&ref_lock);
 }
