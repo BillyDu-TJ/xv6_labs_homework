@@ -127,3 +127,35 @@
 > 但在当前 COW 实验中，当我们通过 `uvmcopy` 以及 `cow_alloc` 修改用户页表 `p->pagetable`（例如清除 `PTE_W` 标志位或重新分配物理页）时，**并没有同步去更新该进程的内核页表 `p->kpagetable`**。这导致内核视角的内存映射与用户视角发生严重分歧，当内核尝试使用硬件加速读写相关内存空间时，触发了内核级的隐式页错误或导致了死循环，从而表现为 QEMU 完全假死。
 > **【解决方案】**：放弃在这个积累了多个 Lab 特性的“大杂烩”分支上进行修改（否则需要修改大量的代码来同步内核页表），而是切换回官方原始的 `cow` 纯净分支，将目前实现好的 COW 逻辑重新应用上去。对于 xv6 的实验，官方建议每个 Lab 都从一个独立的基准分支（或指定的起始分支）开始，以避免不同 Lab 之间互相关联产生意外冲突。
 
+【实验六：多线程 (Multithreading)】
+
+### 1. 任务一：Uthread (用户级线程)
+> **【时间】**：2026年08月10日 17:21
+> **【遇到问题/实现难点】**：在用户态实现协作式多线程切换。难点在于需要在 `thread_switch` 中保存和恢复当前线程的被调用者保存寄存器（callee-saved registers，包括 `ra`, `sp`, `s0`~`s11`共 14 个），并且要在创建线程时正确初始化新线程的栈顶指针和入口函数。
+> **【原因分析/机制原理解析】**：由于是协作式多线程调度，线程的切换是通过主动调用 `thread_yield()` 然后进入 `thread_schedule()` 来触发的。此时它是一个标准的函数调用过程，C 语言编译器会自动保存调用者保存寄存器（caller-saved registers），因此我们只需要在上下文中保存 14 个被调用者保存寄存器即可。新线程启动时，我们将 `ra` 指向其函数入口，`sp` 指向分配好的独立栈的高地址（栈向下生长），这样切换过去后执行 `ret` 即可跳转到新线程的代码。
+> **【解决方案】**：
+> 1. 在 `user/uthread.c` 中定义 `struct context` 并将其加入 `struct thread`。
+> 2. `thread_create` 时初始化 `t->context.ra` 为 `func`，`t->context.sp` 指向栈底（数组尾部）。
+> 3. `thread_schedule` 中调用 `thread_switch((uint64)&t->context, (uint64)&next_thread->context)`。
+> 4. `user/uthread_switch.S` 汇编代码完成从 `a0` 保存寄存器，并从 `a1` 恢复寄存器。
+
+### 2. 任务二：Using threads (哈希表加锁)
+> **【时间】**：2026年08月10日 17:21
+> **【遇到问题/实现难点】**：多线程并发修改哈希表时，会导致链表节点丢失，因为多个线程可能同时执行 `insert`，导致后一个写入的指针覆盖前一个。
+> **【原因分析/机制原理解析】**：经典的并发冲突 (Race Condition)。需要使用锁来保护临界区。由于各个哈希桶 (bucket) 是互相独立的链表，对不同的桶加锁可以提高并发度（降低锁粒度）。
+> **【解决方案】**：在 `notxv6/ph.c` 声明并初始化一个包含 `NBUCKET` 个元素的 `pthread_mutex_t locks[NBUCKET]` 数组。在 `put()` 中，仅在对当前键值计算出的特定桶（链表头）执行插入前加锁，插入后解锁。
+
+### 3. 任务三：Barrier (线程屏障)
+> **【时间】**：2026年08月10日 17:21
+> **【遇到问题/实现难点】**：需要实现一个同步屏障，确保所有线程都到达该点后，再统一放行进入下一轮次。
+> **【原因分析/机制原理解析】**：单纯的互斥锁无法解决线程间等待唤醒的问题，需要引入条件变量 (`pthread_cond_t`) 配合互斥锁。每到一个线程，在持有锁的情况下修改状态，若人没齐则 `wait`（阻塞并释放锁，被唤醒后再重新获得锁）；若人齐了，则修改轮次标志，并通过 `broadcast` 唤醒所有正在等待该条件变量的线程。
+> **【解决方案】**：在 `notxv6/barrier.c` 中，先获取 `barrier_mutex`，随后自增到达数。当到达数等于预期总数时，清零计数器，增加 `round` 轮次，并使用 `pthread_cond_broadcast` 通知其他人；否则调用 `pthread_cond_wait` 阻塞等待。最后释放锁。
+
+### 4. 遇到的问题及解决方法 (Debug 记录)
+> **【问题描述】**：在现代 Mac 环境（较新版本的 GCC/Clang 工具链）下执行 `make qemu` 时，编译 `user/sh.c` 报错 `error: infinite recursion detected [-Werror=infinite-recursion]` 导致编译强制终止。
+> **【原因分析】**：xv6（2021 版）的 `sh.c` 中 `runcmd` 存在由于尾调用 `exit()` 导致被现代编译器静态分析判定为无限递归的现象。因为 `Makefile` 默认开启了 `-Werror`，将所有警告视作严重错误，这导致现代编译环境无法顺利构建旧版工程。
+> **【解决方案】**：修改了根目录下的 `Makefile`，在第 89 行 `CFLAGS` 配置中将 `-Werror` 替换为（或追加） `-Wno-error=infinite-recursion`，从而选择性地忽略该特定的无限递归警告，使工程在现代编译器下顺利编译通过。
+
+> **【问题描述 2】**：编译 `user/usertests.c` 报错 `error: initialization of 'void (*)(char *)' from incompatible pointer type 'void (*)(void)' [-Wincompatible-pointer-types]`。
+> **【原因分析】**：`user/usertests.c` 中的测试函数 `rwsbrk()` 原本未带参数，但在函数指针数组 `tests[]` 中要求类型为 `void (*)(char*)`。在旧版编译器中这仅是一个 Warning，但在 GCC 14+ 及较新 Clang 中默认视为 Error，导致编译阻断。
+> **【解决方案】**：将 `rwsbrk()` 的签名修改为 `void rwsbrk(char *s)`，显式匹配函数指针类型，即可完美消除此报错。

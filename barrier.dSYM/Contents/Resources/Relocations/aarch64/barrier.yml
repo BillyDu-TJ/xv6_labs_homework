@@ -1,0 +1,17 @@
+---
+triple:          'arm64-apple-darwin'
+binary-path:     barrier
+relocations:
+  - { offset: 0x26, size: 0x8, addend: 0x0, symName: _main, symObjAddr: 0x0, symBinAddr: 0x100003AE0, symSize: 0x144 }
+  - { offset: 0x52, size: 0x8, addend: 0x0, symName: _bstate, symBinAddr: 0x100008008, symSize: 0x0 }
+  - { offset: 0x134, size: 0x8, addend: 0x0, symName: _nthread, symObjAddr: 0x3F4, symBinAddr: 0x100008000, symSize: 0x0 }
+  - { offset: 0x146, size: 0x8, addend: 0x0, symName: _main, symObjAddr: 0x0, symBinAddr: 0x100003AE0, symSize: 0x144 }
+  - { offset: 0x2AA, size: 0x8, addend: 0x0, symName: _thread, symObjAddr: 0x144, symBinAddr: 0x100003C24, symSize: 0xE0 }
+  - { offset: 0x524, size: 0x8, addend: 0x0, symName: _main.cold.2, symObjAddr: 0x24C, symBinAddr: 0x100003D2C, symSize: 0x28 }
+  - { offset: 0x53B, size: 0x8, addend: 0x0, symName: _main.cold.1, symObjAddr: 0x224, symBinAddr: 0x100003D04, symSize: 0x28 }
+  - { offset: 0x552, size: 0x8, addend: 0x0, symName: _main.cold.4, symObjAddr: 0x29C, symBinAddr: 0x100003D7C, symSize: 0x28 }
+  - { offset: 0x57E, size: 0x8, addend: 0x0, symName: _main.cold.3, symObjAddr: 0x274, symBinAddr: 0x100003D54, symSize: 0x28 }
+  - { offset: 0x7CA, size: 0x8, addend: 0x0, symName: _thread, symObjAddr: 0x144, symBinAddr: 0x100003C24, symSize: 0xE0 }
+  - { offset: 0x8AA, size: 0x8, addend: 0x0, symName: _main.cold.1, symObjAddr: 0x224, symBinAddr: 0x100003D04, symSize: 0x28 }
+  - { offset: 0x947, size: 0x8, addend: 0x0, symName: _thread.cold.1, symObjAddr: 0x2C4, symBinAddr: 0x100003DA4, symSize: 0x28 }
+...

@@ -1,0 +1,20 @@
+---
+triple:          'arm64-apple-darwin'
+binary-path:     ph
+relocations:
+  - { offset: 0x26, size: 0x8, addend: 0x0, symName: _now, symObjAddr: 0x0, symBinAddr: 0x1000037A0, symSize: 0x4C }
+  - { offset: 0x3F, size: 0x8, addend: 0x0, symName: _nthread, symObjAddr: 0x610, symBinAddr: 0x100008000, symSize: 0x0 }
+  - { offset: 0x6E, size: 0x8, addend: 0x0, symName: _table, symBinAddr: 0x100069BC8, symSize: 0x0 }
+  - { offset: 0xC1, size: 0x8, addend: 0x0, symName: _keys, symBinAddr: 0x100008008, symSize: 0x0 }
+  - { offset: 0xE5, size: 0x8, addend: 0x0, symName: _locks, symBinAddr: 0x100069A88, symSize: 0x0 }
+  - { offset: 0x145, size: 0x8, addend: 0x0, symName: _now, symObjAddr: 0x0, symBinAddr: 0x1000037A0, symSize: 0x4C }
+  - { offset: 0x200, size: 0x8, addend: 0x0, symName: _main, symObjAddr: 0x4C, symBinAddr: 0x1000037EC, symSize: 0x320 }
+  - { offset: 0x579, size: 0x8, addend: 0x0, symName: _put_thread, symObjAddr: 0x36C, symBinAddr: 0x100003B0C, symSize: 0x12C }
+  - { offset: 0x7A5, size: 0x8, addend: 0x0, symName: _main.cold.4, symObjAddr: 0x5C0, symBinAddr: 0x100003D60, symSize: 0x28 }
+  - { offset: 0x7BC, size: 0x8, addend: 0x0, symName: _main.cold.2, symObjAddr: 0x570, symBinAddr: 0x100003D10, symSize: 0x28 }
+  - { offset: 0x7D3, size: 0x8, addend: 0x0, symName: _main.cold.3, symObjAddr: 0x598, symBinAddr: 0x100003D38, symSize: 0x28 }
+  - { offset: 0x7EA, size: 0x8, addend: 0x0, symName: _main.cold.1, symObjAddr: 0x548, symBinAddr: 0x100003CE8, symSize: 0x28 }
+  - { offset: 0x801, size: 0x8, addend: 0x0, symName: _main.cold.5, symObjAddr: 0x5E8, symBinAddr: 0x100003D88, symSize: 0x28 }
+  - { offset: 0xAA5, size: 0x8, addend: 0x0, symName: _put_thread, symObjAddr: 0x36C, symBinAddr: 0x100003B0C, symSize: 0x12C }
+  - { offset: 0xC40, size: 0x8, addend: 0x0, symName: _get_thread, symObjAddr: 0x498, symBinAddr: 0x100003C38, symSize: 0xB0 }
+...
