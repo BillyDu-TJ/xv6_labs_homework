@@ -484,3 +484,113 @@ sys_pipe(void)
   }
   return 0;
 }
+
+uint64
+sys_mmap(void)
+{
+  uint64 addr;
+  int length, prot, flags, fd, offset;
+  struct file *f;
+  struct proc *p = myproc();
+  struct vma *v = 0;
+
+  if(argaddr(0, &addr) < 0 || argint(1, &length) < 0 || argint(2, &prot) < 0 ||
+     argint(3, &flags) < 0 || argint(4, &fd) < 0 || argint(5, &offset) < 0)
+    return -1;
+
+  if(length <= 0 || offset < 0)
+    return -1;
+
+  if(fd < 0 || fd >= NOFILE || (f = p->ofile[fd]) == 0)
+    return -1;
+
+  if((prot & PROT_READ) && !f->readable)
+    return -1;
+
+  if((flags & MAP_SHARED) && (prot & PROT_WRITE) && !f->writable)
+    return -1;
+
+  // find valid VMA slot
+  for(int i = 0; i < NVMA; i++){
+    if(p->vmas[i].valid == 0){
+      v = &p->vmas[i];
+      break;
+    }
+  }
+  if(v == 0)
+    return -1;
+
+  addr = p->sz;
+  p->sz = PGROUNDUP(p->sz + length);
+
+  v->valid = 1;
+  v->addr = addr;
+  v->length = length;
+  v->prot = prot;
+  v->flags = flags;
+  v->f = f;
+  v->offset = offset;
+  filedup(f);
+
+  // return the start of VMA (unallocated)
+  return addr;
+}
+
+uint64
+sys_munmap(void)
+{
+  uint64 addr;
+  int length;
+  struct proc *p = myproc();
+  struct vma *v = 0;
+
+  if(argaddr(0, &addr) < 0 || argint(1, &length) < 0 || length <= 0)
+    return -1;
+
+  for(int i = 0; i < NVMA; i++){
+    if(p->vmas[i].valid && addr >= p->vmas[i].addr && addr < p->vmas[i].addr + p->vmas[i].length){
+      v = &p->vmas[i];
+      break;
+    }
+  }
+  if(v == 0)
+    return -1;
+
+  if(v->flags & MAP_SHARED){
+    for(uint64 a = addr; a < addr + length; a += PGSIZE){
+      pte_t *pte = walk(p->pagetable, a, 0);
+      if(pte && (*pte & PTE_V)){
+        uint64 file_off = v->offset + (a - v->addr);
+        uint n = PGSIZE;
+        if(file_off + n > v->f->ip->size){
+          if(v->f->ip->size > file_off)
+            n = v->f->ip->size - file_off;
+          else
+            n = 0;
+        }
+        if(n > 0){
+          begin_op();
+          ilock(v->f->ip);
+          writei(v->f->ip, 0, (uint64)PTE2PA(*pte), file_off, n);
+          iunlock(v->f->ip);
+          end_op();
+        }
+      }
+    }
+  }
+
+  uvmunmap(p->pagetable, addr, PGROUNDUP(length) / PGSIZE, 1);
+
+  if(addr == v->addr && length >= v->length){
+    fileclose(v->f);
+    v->valid = 0;
+  } else if(addr == v->addr){
+    v->addr += length;
+    v->offset += length;
+    v->length -= length;
+  } else if(addr + length == v->addr + v->length){
+    v->length -= length;
+  }
+
+  return 0;
+}

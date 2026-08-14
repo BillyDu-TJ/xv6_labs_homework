@@ -5,6 +5,10 @@
 #include "spinlock.h"
 #include "proc.h"
 #include "defs.h"
+#include "fs.h"
+#include "sleeplock.h"
+#include "file.h"
+#include "fcntl.h"
 
 struct cpu cpus[NCPU];
 
@@ -120,6 +124,10 @@ found:
   p->pid = allocpid();
   p->state = USED;
 
+  for(int i = 0; i <NVMA; i++) {
+    p->vmas[i].valid = 0;
+  }
+
   // Allocate a trapframe page.
   if((p->trapframe = (struct trapframe *)kalloc()) == 0){
     freeproc(p);
@@ -150,6 +158,10 @@ found:
 static void
 freeproc(struct proc *p)
 {
+  for(int i = 0; i < NVMA; i++) {
+    p->vmas[i].valid = 0;
+  }
+
   if(p->trapframe)
     kfree((void*)p->trapframe);
   p->trapframe = 0;
@@ -301,6 +313,14 @@ fork(void)
       np->ofile[i] = filedup(p->ofile[i]);
   np->cwd = idup(p->cwd);
 
+  // copy parent process'vma
+  for(i = 0; i < NVMA; i++) {
+    if(p->vmas[i].valid) {
+      np->vmas[i] = p->vmas[i];
+      filedup(p->vmas[i].f);
+    }
+  }
+
   safestrcpy(np->name, p->name, sizeof(p->name));
 
   pid = np->pid;
@@ -343,6 +363,37 @@ exit(int status)
 
   if(p == initproc)
     panic("init exiting");
+
+  for(int i = 0; i < NVMA; i++){
+    if(p->vmas[i].valid){
+      struct vma *v = &p->vmas[i];
+      if(v->flags & MAP_SHARED){
+        for(uint64 a = v->addr; a < v->addr + v->length; a += PGSIZE){
+          pte_t *pte = walk(p->pagetable, a, 0);
+          if(pte && (*pte & PTE_V)){
+            uint64 file_off = v->offset + (a - v->addr);
+            uint n = PGSIZE;
+            if(file_off + n > v->f->ip->size){
+              if(v->f->ip->size > file_off)
+                n = v->f->ip->size - file_off;
+              else
+                n = 0;
+            }
+            if(n > 0){
+              begin_op();
+              ilock(v->f->ip);
+              writei(v->f->ip, 0, (uint64)PTE2PA(*pte), file_off, n);
+              iunlock(v->f->ip);
+              end_op();
+            }
+          }
+        }
+      }
+      uvmunmap(p->pagetable, v->addr, PGROUNDUP(v->length) / PGSIZE, 1);
+      fileclose(v->f);
+      v->valid = 0;
+    }
+  }
 
   // Close all open files.
   for(int fd = 0; fd < NOFILE; fd++){

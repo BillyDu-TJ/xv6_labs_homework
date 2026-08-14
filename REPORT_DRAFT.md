@@ -236,3 +236,42 @@
 > **【解决方案】**：
 > 1. 打开 `Makefile`，在 `ifeq ($(LAB),fs)` 下方的 `UPROGS` 列表中补上 `$U/_symlinktest` 即可。
 > 2. 重新编译并确保在 shell 中拼写正确。
+
+【实验十：内存映射 (mmap)】
+
+### 1. 任务核心：文件内存映射与按需调页机制 (Memory Mapped Files)
+
+> **【时间】**：2026年08月14日 13:41
+> **【遇到问题/实现难点】**：实现 `mmap` 和 `munmap` 系统调用以支持将文件映射到进程虚拟地址空间。难点在于：1）实现真正的“惰性分配/按需调页 (Demand Paging)”，在 `mmap` 时绝对不分配物理页，仅建立 VMA 抽象；2）在 `usertrap` 中捕获缺页异常 (Page Fault 13/15)，精确计算文件偏移并读取数据建立映射；3）在 `munmap` 与 `exit` 时妥善处理 `MAP_SHARED` 的脏页回写与页表解绑；4）改造底层 `uvmunmap` 和 `uvmcopy` 以适配非连续或未映射物理页的虚拟内存区间，防止内核 Panic。
+> **【原因分析/机制原理解析】**：`mmap` 的核心理念是“虚拟空间占座，运行时补票，离开时买单”。
+> 1. **占座 (sys_mmap)**：在 PCB (`struct proc`) 中维护 `vmas` 数组。`mmap` 仅做参数合法性与文件读写权限检查，随后在进程地址空间划分一段未使用的虚拟区间（`p->sz`），填充 `struct vma` 元数据并增加文件引用计数（`filedup`），并不申请物理内存。
+> 2. **补票 (Trap Handler)**：当用户首次读写该映射地址时，MMU 触发缺页异常（`scause == 13 / 15`）。内核拦截异常后，读取 `stval` 获取出错虚拟地址 `va`，在 `vmas` 中匹配到对应区域后，调用 `kalloc` 分配物理页，加锁调用 `readi` 读入对应文件块数据，最后调用 `mappages` 将物理页装填进用户页表，使得指令重新执行时顺利通过。
+> 3. **买单 (sys_munmap & exit)**：当映射被解除或进程退出时，若为 `MAP_SHARED` 映射，内核遍历对应范围中已装载物理内存的页面，在文件系统事务保护下加锁调用 `writei` 写回磁盘，并调用 `uvmunmap` 释放物理页与解除映射，最后调用 `fileclose` 释放文件引用。
+> 4. **锁与底层兼容**：在 `readi` / `writei` 前后必须遵循 `ilock` / `iunlock` 规范，写回时必须包裹 `begin_op()` / `end_op()` 事务；同时改造 `uvmunmap` 和 `uvmcopy`，对 `PTE_V == 0` 的未分配页面执行 `continue` 跳过，彻底消除惰性调页对传统内存管理假设的破坏。
+> **【解决方案】**：
+> 1. 在 `kernel/proc.h` 定义 `struct vma` 并在 `struct proc` 中加入 `vmas[NVMA]`；
+> 2. 在 `kernel/sysfile.c` 实现 `sys_mmap` 与 `sys_munmap`；
+> 3. 在 `kernel/trap.c` 的 `usertrap` 中补充对 `scause == 13 || scause == 15` 的缺页异常处理；
+> 4. 在 `kernel/vm.c` 中修改 `uvmunmap` 与 `uvmcopy`，允许未映射页面的跳过；在 `kernel/defs.h` 中导出 `walk`；
+> 5. 在 `kernel/proc.c` 的 `fork` 中复制 VMA 并增加文件引用，在 `exit` 与 `freeproc` 中完成脏页刷盘与资源清理。
+
+> **【时间】**：2026年08月14日 14:16
+> **【遇到问题/实现难点】**：在 `kernel/proc.c` 和 `kernel/trap.c` 中编译报错：`invalid use of undefined type 'struct file'`、`MAP_SHARED undeclared`、`struct vma has no member named flags` 以及 `r_scause` 函数调用语法错误。
+> **【原因分析/机制原理解析】**：
+> 1. **头文件未包含完整 (Incomplete Types)**：`kernel/proc.c` 和 `kernel/trap.c` 默认未包含 `fs.h`、`sleeplock.h`、`file.h` 和 `fcntl.h`。在 `defs.h` 中 `struct file` 仅为前向声明，属于不完整类型，无法直接解引用 `v->f->ip->size`；同时 `MAP_SHARED` 等宏定义在 `fcntl.h` 中。
+> 2. **结构体字段命名差异**：`proc.h` 中误将标志位命名为 `flag`，而其他文件使用 `flags`。
+> 3. **初始化位置偏移**：`allocproc()` 中的 VMA 清零循环误放在了 `found:` 标签之前，导致找不到空闲进程时操作了野指针。
+> **【解决方案】**：
+> 1. 在 `kernel/proc.c` 与 `kernel/trap.c` 头部补充引入 `#include "fs.h"`, `#include "sleeplock.h"`, `#include "file.h"`, `#include "fcntl.h"`；
+> 2. 统一 `kernel/proc.h` 中 `struct vma` 的字段为 `int flags;`；
+> 3. 将 `allocproc()` 中的清零循环移至 `found:` 标签内部；修正 `trap.c` 中的 `r_scause()` 调用与拼写。
+
+> **【时间】**：2026年08月14日 14:24
+> **【遇到问题/实现难点】**：在 shell 中执行 `$ mmaptest` 报错 `exec mmaptest failed`。
+> **【原因分析/机制原理解析】**：在 xv6 构建体系中，所有用户态测试程序 (`user/mmaptest.c`) 必须被注册进 `Makefile` 的 `UPROGS` 宏中。未注册时，`mkfs` 打包磁盘镜像 `fs.img` 不会包含该程序。因此用户态调用 `exec("mmaptest", ...)` 在文件系统中找不到对应的 inode，返回错误并打印 `exec mmaptest failed`。
+> **【解决方案】**：在 `Makefile` 中添加 `ifeq ($(LAB),mmap)` 条件块，将 `$U/_mmaptest` 追加进 `UPROGS` 中，重新编译即可。
+
+> **【时间】**：2026年08月14日 14:26
+> **【遇到问题/实现难点】**：编译 `user/mmaptest.c` 报错 `error: initialization of 'char *' from 'int' makes pointer from integer without a cast [-Wint-conversion]`。
+> **【原因分析/机制原理解析】**：在 `user/user.h` 中，`mmap` 系统调用的原型被错误声明为了返回整型：`int mmap(...)`。但在 `mmaptest.c` 中，调用者期望接收分配成功的虚拟地址指针 `char *p = mmap(...)`。类型不匹配触发了编译器的 `-Wint-conversion` 类型安全报错。
+> **【解决方案】**：将 `user/user.h` 中的 `int mmap(...)` 修改为 `void *mmap(...)`。
